@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>棋 · Stockfish 19 (Full Single-Threaded)</title>
+<style>
+  :root{--bg:#0f1115;--panel:#161a21;--line:rgba(255,255,255,.08);--text:#d6dde6;--muted:#7d8794;--accent:#6ea8fe;--light:#f0d9b5;--dark:#b58863}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;padding:12px}
+  .app{width:min(96vw,540px)}.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px}
+  .hidden{display:none!important}.row{display:flex;gap:8px;margin-bottom:8px}
+  .btn{flex:1;padding:13px 12px;border-radius:12px;border:1px solid var(--line);background:#1c2129;color:var(--text);font-weight:600;font-size:13px;cursor:pointer}
+  .btn.primary{border:none;background:var(--accent);color:#0a0e14}
+  .elo{font-size:26px;font-weight:750;color:var(--accent)}.elo-label{font-size:11px;color:var(--muted)}
+  .diff-row{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.diff{flex:1;min-width:64px;padding:9px 6px;border-radius:10px;border:1px solid var(--line);background:#1c2129;color:var(--text);font-size:11px;cursor:pointer;text-align:center}.diff.on{border-color:var(--accent);background:rgba(110,168,254,.12)}
+  #board{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);width:100%;aspect-ratio:1/1;border-radius:12px;overflow:hidden;user-select:none;touch-action:manipulation}
+  .sq{position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer}.sq.light{background:var(--light)}.sq.dark{background:var(--dark)}.sq.sel{box-shadow:inset 0 0 0 3px var(--accent)}.sq.last{box-shadow:inset 0 0 0 3px rgba(110,168,254,.3)}.sq.check{background:radial-gradient(circle,rgba(239,68,68,.8) 0%,transparent 70%)!important}.sq.move::after{content:'';position:absolute;width:24%;height:24%;border-radius:50%;background:rgba(110,168,254,.5)}.sq.cap::after{width:78%;height:78%;background:transparent;border:3px solid rgba(110,168,254,.5);border-radius:50%}
+  .piece{position:relative;z-index:2;line-height:1;font-family:"Noto Sans Symbols 2","Segoe UI Symbol",sans-serif;font-size:clamp(22px,7.5vw,42px)}.piece.w{color:#fff;text-shadow:0 0 1px #000,1px 1px 1px rgba(0,0,0,.7)}.piece.b{color:#111;text-shadow:0 0 1px rgba(255,255,255,.5)}
+  .status{display:flex;justify-content:space-between;gap:8px;margin-top:8px;padding:9px 11px;border-radius:10px;background:#11151b;border:1px solid var(--line);font-size:12px}#engineText{font-size:11px;color:var(--muted)}
+  .promo{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.7);z-index:50}.promo.show{display:flex}.promo-box{display:flex;gap:8px;padding:12px;border-radius:14px;background:var(--panel);border:1px solid var(--line)}.promo-btn{width:56px;height:56px;display:flex;align-items:center;justify-content:center;font-size:34px;border-radius:10px;cursor:pointer;background:#1c2129;border:1px solid var(--line);color:var(--text);font-family:"Noto Sans Symbols 2","Segoe UI Symbol",sans-serif}
+  .foot{margin-top:8px;font-size:9px;color:#4a5360;line-height:1.5}.mode-badge{font-size:10px;padding:2px 7px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
+  .home-err{margin-top:10px;padding:8px 10px;border-radius:8px;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.25);color:#fca5a5;font-size:11px;line-height:1.6}
+</style>
+</head>
+<body>
+<div class="app">
+  <div id="viewHome" class="card">
+    <h1>棋 · Stockfish 19 Full</h1>
+    <div class="sub" id="homeSub">完整 NNUE 网络 · 单线程版本</div>
+    <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:14px"><span class="elo" id="eloDisplay">1200</span><span class="elo-label">你的 ELO</span></div>
+    <div class="row"><button class="btn primary" id="modePva">玩家 vs AI</button><button class="btn" id="modeAva">AI vs AI 观战</button></div>
+    <div class="diff-row" id="diffRow">
+      <div class="diff" data-d="0">入门</div>
+      <div class="diff" data-d="1">休闲</div>
+      <div class="diff on" data-d="2">中级</div>
+      <div class="diff" data-d="3">高级</div>
+      <div class="diff" data-d="4">大师</div>
+    </div>
+    <div id="homeErr" class="home-err" style="display:none"></div>
+    <div class="foot">非商业自用。引擎：Stockfish 19 Full Single-Threaded (GPL-3.0, ~94MB NNUE)。</div>
+  </div>
+  <div id="viewGame" class="card hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><span class="mode-badge" id="gameBadge">玩家 vs AI</span><button class="btn" style="flex:none;padding:5px 9px;font-size:11px" id="btnHome">返回</button></div>
+    <div id="board"></div>
+    <div class="status"><span id="statusText">白方走棋</span><span id="engineText">引擎加载中…</span></div>
+    <div class="row" style="margin-top:8px"><button class="btn" id="btnNew">新局</button><button class="btn" id="btnFlip">翻转</button></div>
+  </div>
+</div>
+<div class="promo" id="promo"><div class="promo-box" id="promoBox"></div></div>
+
+<script>
+(function(){
+'use strict';
+
+const $ = id => document.getElementById(id);
+const homeSub = $('homeSub'), homeErr = $('homeErr');
+const boardEl = $('board'), statusText = $('statusText'), engineText = $('engineText');
+const promoEl = $('promo'), promoBox = $('promoBox');
+const files = ['a','b','c','d','e','f','g','h'];
+const GLYPH = {wp:'♙',wn:'♘',wb:'♗',wr:'♖',wq:'♕',wk:'♔',bp:'♟',bn:'♞',bb:'♝',br:'♜',bq:'♛',bk:'♚'};
+const GLYPH_PROMO = {q:'♕',r:'♖',b:'♗',n:'♘'};
+
+// ★ 关键改动：使用 Full Single-Threaded 版本（约 99MB，包含完整 NNUE 网络）
+const SF_JS = 'https://cdn.jsdelivr.net/npm/stockfish@19.0.0/src/stockfish-19-single.js';
+
+const DIFFS = [
+  {name:'入门', skill:2,  movetime:200},
+  {name:'休闲', skill:8,  movetime:500},
+  {name:'中级', skill:14, movetime:1000},
+  {name:'高级', skill:18, movetime:2000},
+  {name:'大师', skill:20, movetime:4000}
+];
+
+let game = null, sf = null, engineReady = false;
+let selected = null, legalTargets = new Set(), lastMove = null;
+let flipped = false, thinking = false, playerColor = 'w';
+let mode = 'pva', selectedDiff = 2, playerElo = 1200;
+let currentEpoch = 0, moveEpoch = 0;
+
+// ---- 加载 chess.js ----
+homeSub.textContent = '加载棋规库 chess.js…';
+loadScript('https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js', () => typeof Chess !== 'undefined')
+.then(() => {
+  game = new Chess();
+  homeSub.textContent = '棋规库就绪，正在下载完整 Stockfish 19 (约 99MB)…';
+  bindUI();
+  buildBoard(); renderBoard(); updateStatus();
+  initEngine();
+})
+.catch(() => {
+  homeSub.textContent = 'chess.js 加载失败';
+  homeErr.textContent = 'chess.js 无法加载。请确认页面通过 http://localhost 或 HTTPS 打开。';
+});
+
+function loadScript(url, check){
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = url;
+    s.onload = () => check() ? resolve() : reject();
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
+}
+
+// ---- 引擎初始化：Full Single-Threaded 版本 ----
+function initEngine(){
+  engineText.textContent = '连接 Stockfish 19 Full…';
+  try {
+    sf = new Worker(SF_JS);
+  } catch(e){
+    engineText.textContent = 'Worker 创建失败';
+    homeErr.textContent = '无法创建 Worker。请确保页面在 http://localhost 或 HTTPS 环境下运行。';
+    return;
+  }
+
+  let settled = false;
+  // 完整版文件很大，加载超时时间设得长一些（60秒）
+  const timer = setTimeout(() => {
+    if (!settled){ settled = true; engineText.textContent = '引擎连接超时 (文件较大，请检查网络)'; }
+  }, 60000);
+
+  sf.onmessage = e => {
+    const msg = typeof e.data === 'string' ? e.data : '';
+    if (!msg) return;
+
+    if (msg === 'uciok' && !settled){
+      sf.postMessage('isready');
+    } else if (msg === 'readyok' && !settled){
+      settled = true;
+      clearTimeout(timer);
+      engineReady = true;
+      engineText.textContent = 'Stockfish 19 Full 就绪';
+      homeSub.textContent = 'Stockfish 19 完整版已就绪，可以开始对局。';
+    } else if (msg.indexOf('bestmove') === 0 && engineReady){
+      if (moveEpoch !== currentEpoch) return;
+      thinking = false;
+      engineText.textContent = 'Stockfish 19 Full 待命';
+      const uci = msg.split(' ')[1];
+      const obj = uciToObj(uci);
+      if (!obj) return;
+      const m = game.move(obj);
+      if (!m) return;
+      lastMove = {from:m.from, to:m.to};
+      clearSel(); renderBoard(); updateStatus();
+      if (game.game_over()) return;
+      if (mode === 'ava') setTimeout(engineMove, 300);
+      else if (mode === 'pva' && game.turn() !== playerColor) setTimeout(engineMove, 100);
+    }
+  };
+
+  sf.onerror = () => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    engineText.textContent = 'Stockfish Full 加载失败';
+    homeErr.textContent = 'Worker 加载完整版 Stockfish 19 失败。请确认：\n1. 页面通过 http://localhost 或 HTTPS 打开\n2. 网络可以访问 cdn.jsdelivr.net\n3. 文件较大 (99MB)，首次加载需要耐心等待。';
+  };
+
+  sf.postMessage('uci');
+}
+
+function uciToObj(uci){
+  if (!uci || uci === '(none)') return null;
+  const from = uci.slice(0,2), to = uci.slice(2,4);
+  return uci.length >= 5 ? {from, to, promotion: uci[4]} : {from, to};
+}
+
+// ---- UI 绑定 ----
+function bindUI(){
+  $('modePva').onclick = () => startGame('pva');
+  $('modeAva').onclick = () => startGame('ava');
+  $('btnHome').onclick = () => { $('viewHome').classList.remove('hidden'); $('viewGame').classList.add('hidden'); };
+  $('btnNew').onclick = () => resetGame();
+  $('btnFlip').onclick = () => { flipped = !flipped; buildBoard(); renderBoard(); };
+  document.querySelectorAll('.diff').forEach(el => {
+    el.onclick = () => {
+      document.querySelectorAll('.diff').forEach(x => x.classList.remove('on'));
+      el.classList.add('on');
+      selectedDiff = +el.dataset.d;
+    };
+  });
+  boardEl.addEventListener('click', e => {
+    const sq = e.target.closest ? e.target.closest('.sq') : null;
+    if (sq) onSquare(sq.dataset.square);
+  });
+}
+
+function startGame(m){
+  mode = m;
+  if (mode === 'pva'){ playerColor = 'w'; $('gameBadge').textContent = '玩家 vs AI · ' + DIFFS[selectedDiff].name; }
+  else { playerColor = null; $('gameBadge').textContent = 'AI vs AI 观战'; }
+  resetGame();
+  $('viewHome').classList.add('hidden');
+  $('viewGame').classList.remove('hidden');
+}
+
+function resetGame(){
+  if (sf && thinking){ try { sf.postMessage('stop'); } catch(e){} }
+  currentEpoch++; thinking = false;
+  game.reset(); selected = null; legalTargets = new Set(); lastMove = null; flipped = false;
+  buildBoard(); renderBoard(); updateStatus();
+  engineText.textContent = engineReady ? 'Stockfish 19 Full 待命' : '引擎加载中…';
+  if (mode === 'ava' && engineReady) setTimeout(engineMove, 400);
+}
+
+// ---- 棋盘渲染 ----
+function buildBoard(){
+  boardEl.innerHTML = '';
+  for (let dr=0; dr<8; dr++) for (let dc=0; dc<8; dc++){
+    const r = flipped ? 7-dr : dr, c = flipped ? 7-dc : dc;
+    const el = document.createElement('div');
+    el.className = 'sq ' + (((r+c)%2===0)?'light':'dark');
+    el.dataset.square = files[c] + (8-r);
+    boardEl.appendChild(el);
+  }
+}
+
+function renderBoard(){
+  const b = game.board(), cells = boardEl.children; let idx = 0;
+  for (let dr=0; dr<8; dr++) for (let dc=0; dc<8; dc++){
+    const r = flipped ? 7-dr : dr, c = flipped ? 7-dc : dc;
+    const sq = files[c] + (8-r), el = cells[idx++];
+    el.className = 'sq ' + (((r+c)%2===0)?'light':'dark'); el.innerHTML = '';
+    if (sq === selected) el.classList.add('sel');
+    if (lastMove && (sq === lastMove.from || sq === lastMove.to)) el.classList.add('last');
+    const p = b[r][c];
+    if (selected && legalTargets.has(sq)) el.classList.add(p ? 'cap' : 'move');
+    if (p){ const sp = document.createElement('span'); sp.className = 'piece ' + p.color; sp.textContent = GLYPH[p.color+p.type]; el.appendChild(sp); }
+  }
+}
+
+function updateStatus(){
+  let s = '';
+  if (game.in_checkmate()) s = '将杀 · ' + (game.turn()==='w'?'黑方':'白方') + '胜';
+  else if (game.in_stalemate()) s = '逼和';
+  else if (game.in_threefold_repetition()) s = '三次重复 · 和棋';
+  else if (game.insufficient_material()) s = '子力不足 · 和棋';
+  else if (game.in_draw()) s = '和棋';
+  else { s = (game.turn()==='w'?'白方':'黑方') + '走棋'; if (game.in_check()) s += ' · 将军'; }
+  statusText.textContent = s;
+}
+
+// ---- 玩家走子 ----
+function onSquare(sq){
+  if (game.game_over() || thinking || promoEl.classList.contains('show')) return;
+  if (mode === 'pva' && game.turn() !== playerColor) return;
+  if (mode === 'ava') return;
+  const piece = game.get(sq);
+  if (selected){
+    if (sq === selected){ clearSel(); renderBoard(); return; }
+    const cands = game.moves({square:selected, verbose:true});
+    const promos = cands.filter(m => m.to === sq && m.promotion);
+    if (promos.length){
+      choosePromo(game.turn()).then(p => { const m = game.move({from:selected, to:sq, promotion:p}); if (m) afterMove(m); });
+      return;
+    }
+    const m = game.move({from:selected, to:sq});
+    if (m){ afterMove(m); return; }
+    if (piece && piece.color === game.turn()){ selected = sq; legalTargets = new Set(game.moves({square:sq, verbose:true}).map(x => x.to)); renderBoard(); return; }
+    clearSel(); renderBoard(); return;
+  }
+  if (piece && piece.color === game.turn()){ selected = sq; legalTargets = new Set(game.moves({square:sq, verbose:true}).map(x => x.to)); renderBoard(); }
+}
+
+function clearSel(){ selected = null; legalTargets = new Set(); }
+
+function choosePromo(color){
+  return new Promise(resolve => {
+    promoBox.innerHTML = '';
+    ['q','r','b','n'].forEach(p => {
+      const b = document.createElement('div'); b.className = 'promo-btn ' + color; b.textContent = GLYPH_PROMO[p];
+      b.onclick = () => { promoEl.classList.remove('show'); resolve(p); };
+      promoBox.appendChild(b);
+    });
+    promoEl.classList.add('show');
+  });
+}
+
+function afterMove(m){
+  lastMove = {from:m.from, to:m.to};
+  clearSel(); renderBoard(); updateStatus();
+  if (game.game_over()) return;
+  if (mode === 'ava') setTimeout(engineMove, 300);
+  else if (mode === 'pva' && game.turn() !== playerColor) setTimeout(engineMove, 100);
+}
+
+// ---- 引擎走子 ----
+function engineMove(){
+  if (game.game_over() || thinking || !engineReady || !sf) return;
+  if (mode === 'pva' && game.turn() === playerColor) return;
+  thinking = true; moveEpoch = currentEpoch;
+  const d = DIFFS[mode === 'ava' ? 4 : selectedDiff];
+  engineText.textContent = 'Stockfish 19 Full 思考中…';
+  sf.postMessage('position fen ' + game.fen());
+  sf.postMessage('go movetime ' + d.movetime);
+}
+
+})();
+</script>
+</body>
+</html>
